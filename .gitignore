@@ -1,0 +1,16 @@
+*.iml
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+app/build/
+tools/prototype/imgs/
+tools/prototype/out/
+tools/prototype/__pycache__/
+captures/
+tools/prototype/eval_imgs/
+dist/
+app/src/main/assets/models/*.onnx
+tools/prototype/model_dl/
+
