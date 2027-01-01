@@ -1,5 +1,6 @@
 package com.photosweep.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -35,6 +36,15 @@ data class PhotoEntity(
     val dupReason: String? = null,
     /** 已移入系统回收站 */
     val trashed: Boolean = false,
+    // ---------- 未叠加用户偏好的原始语义判定（反馈变化时用缓存向量快速重算） ----------
+    val baseLabel: String? = null,
+    @ColumnInfo(defaultValue = "0") val baseScore: Float = 0f,
+    @ColumnInfo(defaultValue = "0") val baseMargin: Float = 0f,
+    @ColumnInfo(defaultValue = "0") val baseTier: Int = 0,
+    val baseReason: String? = null,
+    @ColumnInfo(defaultValue = "0") val baseReady: Boolean = false,
+    /** 被“保留”反馈保护：重复组成员不再被强制归为确定性候选 */
+    @ColumnInfo(defaultValue = "0") val keepProtected: Boolean = false,
 ) {
     companion object {
         const val STATUS_PENDING = 0
@@ -59,4 +69,36 @@ data class EmbedRow(
     val name: String,
     val dateTaken: Long,
     val vec: ByteArray?,
+)
+
+/** 主动学习复查池行 */
+data class ReviewRow(
+    val id: Long,
+    val name: String,
+    val dateTaken: Long,
+    val vec: ByteArray?,
+    val margin: Float,
+    val tier: Int,
+    val label: String?,
+)
+
+/** 批量回填原始判定的更新行 */
+data class BaseUpdate(
+    val id: Long,
+    val label: String?,
+    val score: Float,
+    val margin: Float,
+    val tier: Int,
+    val reason: String?,
+)
+
+/** 批量写入叠加偏好后的最终判定的更新行 */
+data class VerdictUpdate(
+    val id: Long,
+    val label: String?,
+    val score: Float,
+    val margin: Float,
+    val tier: Int,
+    val reason: String?,
+    val keepProtected: Boolean = false,
 )

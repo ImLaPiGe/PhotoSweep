@@ -10,18 +10,19 @@ PhotoSweep is a fully on-device Android photo-cleanup assistant: every photo run
 - **三档候选**：确定性（tier1：边际 ≥0.085，或重复组成员）/ 高置信（≥0.055）/ 中置信（≥0.035，默认不预选）。
 - **近重复聚类**：随机超平面 LSH（4 表 × 10 bit）+ 并查集，余弦 ≥0.93 归组，保留拍摄时间最早的一张。
 - **保守删除**：默认只勾选 tier1+tier2；删除走 `MediaStore.createTrashRequest`（系统确认 + 回收站 30 天可恢复）；删除前导出清单 JSON 到 `filesDir/manifests/`。
+- **端侧反馈学习（v1.0.5）**：在「待删预览」点缩略图右上角 ★ 或到「反馈学习」页做主动复查，标记「保留 / 可删」；App 用已缓存的 768 维向量做 kNN 记忆库调整——保留样本保护相似照片（margin 降权），可删样本加权相似照片；主动学习优先挑选 margin 最接近判定边界、最拿不准的照片请用户确认。反馈只存本机 Room，不上传，可逐条撤销或清空；改动后几秒内重排全库，无需重新推理，升级保留原索引（DB v1→v3 自动迁移，被“保留”的重复组成员不再被强制列为候选）。
 - **后台与续跑**：前台服务常驻进度通知，可暂停/继续/停止；进度落 Room，按 `_ID` 断点续跑（停止、杀进程后重开可“继续处理（剩余 N 张）”，上次失败项会重试）；电池 ≥43℃ 降速、≥46℃ 暂停 30s。
 
 ## 目录
 
 ```
 app/src/main/java/com/photosweep/app/
-  core/      Half(fp16) · PrototypeModel(打分) · DupCluster(LSH 聚类)   ← 纯 JVM，可单测
-  data/      Room：PhotoEntity / PhotoDao / AppDatabase
+  core/      Half(fp16) · PrototypeModel(打分) · DupCluster(LSH 聚类) · TasteModel(反馈偏好调整) · ActiveLearning(挑边界样本)   ← 纯 JVM，可单测
+  data/      Room：PhotoEntity / PhotoDao / FeedbackEntity / FeedbackDao / AppDatabase
   ml/        ThumbLoader（loadThumbnail + 白底铺平）· SiglipEmbedder（ONNX Runtime）
-  pipeline/  PipelineState · ScanPipeline（MediaStore 同步 + 全量推理 + 聚类）
+  pipeline/  PipelineState · ScanPipeline（MediaStore 同步 + 全量推理 + 聚类）· TasteRescorer（偏好重算）
   service/   EmbedService（前台服务 + 通知）
-  ui/        Compose：HomeScreen / PreviewScreen / AppViewModel
+  ui/        Compose：HomeScreen / PreviewScreen / LearningScreen / AppViewModel
 app/src/main/assets/
   prototypes.json                       逐提示词原型向量 + 阈值 + 中文类别名
   models/siglip_vision_int8.onnx        SigLIP 视觉塔（int8，不入库，按下方步骤生成）

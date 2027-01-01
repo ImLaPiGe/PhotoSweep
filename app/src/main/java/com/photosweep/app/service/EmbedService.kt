@@ -14,7 +14,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.photosweep.app.App
 import com.photosweep.app.R
-import com.photosweep.app.core.PrototypeModel
 import com.photosweep.app.ml.SiglipEmbedder
 import com.photosweep.app.pipeline.Phase
 import com.photosweep.app.pipeline.PipelineState
@@ -106,9 +105,10 @@ class EmbedService : Service() {
 
     private suspend fun runPipeline() {
         PipelineStateHolder.set(PipelineState(phase = Phase.RUNNING, message = "准备中…"))
-        val proto = withContext(Dispatchers.IO) {
-            PrototypeModel.parse(assets.open("prototypes.json").use { it.readBytes().toString(Charsets.UTF_8) })
-        }
+        val app = application as App
+        val proto = withContext(Dispatchers.IO) { app.proto }
+        // 升级后补齐原始判定，并按当前本地偏好重算；新推理的照片也会实时叠加偏好
+        val taste = app.rescorer.syncWithFeedback()
         val prefs = getSharedPreferences("pipeline", MODE_PRIVATE)
         val ver = "${SiglipEmbedder.MODEL_ID}:${SiglipEmbedder.PREPROCESS_VER}"
         if (prefs.getString("model_ver", null) != ver) {
@@ -119,6 +119,7 @@ class EmbedService : Service() {
             context = applicationContext,
             dao = dao,
             proto = proto,
+            taste = taste,
             embedderProvider = {
                 withContext(Dispatchers.IO) { SiglipEmbedder.load(applicationContext) }
             },
@@ -130,6 +131,10 @@ class EmbedService : Service() {
             pipeline.run()
         } finally {
             val s = PipelineStateHolder.state.value
+            // 若扫描过程中用户新增了反馈，收尾时用最新偏好统一重算一次，避免尾段新照片用旧偏好
+            if (s.phase == Phase.DONE) {
+                runCatching { withContext(Dispatchers.IO) { app.rescorer.syncWithFeedback() } }
+            }
             if (s.phase == Phase.DONE || s.phase == Phase.ERROR || s.phase == Phase.STOPPED) {
                 finish()
             }

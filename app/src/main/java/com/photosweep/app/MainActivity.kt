@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.photosweep.app.ui.AppViewModel
 import com.photosweep.app.ui.HomeScreen
+import com.photosweep.app.ui.LearningScreen
 import com.photosweep.app.ui.PhotoSweepTheme
 import com.photosweep.app.ui.PreviewScreen
 
@@ -68,11 +70,21 @@ private fun AppRoot(vm: AppViewModel) {
                     },
                     label = { Text("待删预览") },
                 )
+                NavigationBarItem(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
+                    icon = { Icon(Icons.Default.Star, contentDescription = "反馈学习") },
+                    label = { Text("反馈学习") },
+                )
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (tab == 0) HomeScreen(vm, onOpenPreview = { tab = 1 }) else PreviewScreen(vm)
+            when (tab) {
+                0 -> HomeScreen(vm, onOpenPreview = { tab = 1 })
+                1 -> PreviewScreen(vm)
+                else -> LearningScreen(vm)
+            }
         }
     }
 }

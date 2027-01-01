@@ -20,15 +20,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -57,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.photosweep.app.core.Taste
 import com.photosweep.app.data.PhotoEntity
 import com.photosweep.app.ml.ThumbLoader
 import kotlinx.coroutines.launch
@@ -69,6 +78,9 @@ fun PreviewScreen(vm: AppViewModel) {
     val list2 by vm.tier2.collectAsState()
     val list3 by vm.tier3.collectAsState()
     val selected by vm.selected.collectAsState()
+    val feedback by vm.feedback.collectAsState()
+    val feedbackMap = remember(feedback) { feedback.associate { it.photoId to it.label } }
+    var feedbackTarget by remember { mutableStateOf<PhotoEntity?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(1) }
     LaunchedEffect(list1, list2) { vm.applyDefaultSelection() }
 
@@ -100,7 +112,12 @@ fun PreviewScreen(vm: AppViewModel) {
             hintFor(tab),
             fontSize = 12.sp, lineHeight = 16.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 14.dp).padding(top = 8.dp),
+        )
+        Text(
+            "点缩略图右上角 ★ 可标记「保留 / 可删」，模型会记住并调整相似照片的判定（仅存本机）。",
+            fontSize = 11.sp, lineHeight = 15.sp, color = Color(0xFF2E6BE6),
+            modifier = Modifier.padding(horizontal = 14.dp).padding(top = 2.dp, bottom = 4.dp),
         )
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -135,7 +152,10 @@ fun PreviewScreen(vm: AppViewModel) {
                 }
             }
             items(lists, key = { it.id }) { p ->
-                PhotoCell(p = p, checked = p.id in selected, onToggle = { vm.toggle(p.id) })
+                PhotoCell(
+                    p = p, checked = p.id in selected, fbLabel = feedbackMap[p.id],
+                    onToggle = { vm.toggle(p.id) }, onFeedback = { feedbackTarget = p },
+                )
             }
         }
 
@@ -172,10 +192,58 @@ fun PreviewScreen(vm: AppViewModel) {
             }
         }
     }
+
+    feedbackTarget?.let { p ->
+        FeedbackDialog(
+            photo = p,
+            fbLabel = feedbackMap[p.id],
+            onKeep = { vm.setFeedback(p.id, Taste.KEEP); feedbackTarget = null },
+            onDelete = { vm.setFeedback(p.id, Taste.DELETE); feedbackTarget = null },
+            onRemove = { vm.removeFeedback(p.id); feedbackTarget = null },
+            onDismiss = { feedbackTarget = null },
+        )
+    }
 }
 
 @Composable
-private fun PhotoCell(p: PhotoEntity, checked: Boolean, onToggle: () -> Unit) {
+private fun FeedbackDialog(
+    photo: PhotoEntity,
+    fbLabel: Int?,
+    onKeep: () -> Unit,
+    onDelete: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("告诉模型你的选择") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "「${photo.name}」\n只保存在本机，会用来保护或加权相似照片的判定。",
+                    fontSize = 13.sp, lineHeight = 18.sp,
+                )
+                Button(onClick = onKeep, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (fbLabel == Taste.KEEP) "已标记：保留（点击更新）" else "保留 · 别删这张")
+                }
+                Button(
+                    onClick = onDelete,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD14343)),
+                ) {
+                    Text(if (fbLabel == Taste.DELETE) "已标记：可删（点击更新）" else "可删 · 这张该清理")
+                }
+                if (fbLabel != null) {
+                    OutlinedButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) { Text("撤销这张的反馈") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+@Composable
+private fun PhotoCell(p: PhotoEntity, checked: Boolean, fbLabel: Int?, onToggle: () -> Unit, onFeedback: () -> Unit) {
     val context = LocalContext.current
     val dupMember = p.dupLeader > 0 && p.dupLeader != p.id
     val reason = if (dupMember) (p.dupReason ?: "") else (p.reason ?: "")
@@ -198,6 +266,18 @@ private fun PhotoCell(p: PhotoEntity, checked: Boolean, onToggle: () -> Unit) {
                 checkmarkColor = Color.White,
             ),
         )
+        val fbColor = when (fbLabel) {
+            Taste.KEEP -> Color(0xFF2E9E5B)
+            Taste.DELETE -> Color(0xFFD14343)
+            else -> Color(0x66000000)
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(2.dp).size(26.dp).clip(CircleShape)
+                .background(fbColor).clickable { onFeedback() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Default.Star, contentDescription = "反馈", tint = Color.White, modifier = Modifier.size(15.dp))
+        }
         if (reason.isNotEmpty()) {
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()

@@ -60,7 +60,10 @@ class PrototypeModel(
         return Verdict(if (tier == 0) null else bestClass, bestScore, margin, tier)
     }
 
-    fun zh(label: String): String = labelsZh[label] ?: label
+    fun zh(label: String): String = labelsZh[label] ?: when (label) {
+        Taste.FEEDBACK_CLASS -> "你标记可删的相似照片"
+        else -> label
+    }
 
     fun reason(label: String, score: Float, margin: Float): String =
         "${zh(label)} · 相似度 ${"%.3f".format(score)} · 边际 +${"%.3f".format(margin)}"

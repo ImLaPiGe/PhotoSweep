@@ -10,6 +10,8 @@ import android.provider.MediaStore
 import com.photosweep.app.core.DupCluster
 import com.photosweep.app.core.Half
 import com.photosweep.app.core.PrototypeModel
+import com.photosweep.app.core.TasteModel
+import com.photosweep.app.core.VerdictAdjuster
 import com.photosweep.app.data.PhotoDao
 import com.photosweep.app.data.PhotoEntity
 import com.photosweep.app.ml.SiglipEmbedder
@@ -30,6 +32,7 @@ class ScanPipeline(
     private val context: Context,
     private val dao: PhotoDao,
     private val proto: PrototypeModel,
+    private val taste: TasteModel = TasteModel(emptyList()),
     private val embedderProvider: suspend () -> SiglipEmbedder,
     private val isPaused: () -> Boolean,
     private val isStopped: () -> Boolean,
@@ -85,12 +88,18 @@ class ScanPipeline(
                         val bmp = withContext(Dispatchers.IO) { ThumbLoader.load(context, p.id) }
                         val vec = embedder.embed(bmp)
                         bmp.recycle()
-                        val v = proto.score(vec)
-                        val reason = v.label?.let { proto.reason(it, v.score, v.margin) }
+                        val base = proto.score(vec)
+                        val adjusted = VerdictAdjuster.adjust(base, vec, taste, proto.thresholds)
+                        val v = adjusted.verdict
+                        val reason = VerdictAdjuster.reason(proto, base, adjusted)
+                        val baseReason = base.label?.let { proto.reason(it, base.score, base.margin) }
                         withContext(Dispatchers.IO) {
                             dao.saveEmbedding(
-                                p.id, PhotoEntity.STATUS_EMBEDDED, Half.encode(vec),
-                                v.label, v.score, v.margin, v.tier, reason,
+                                id = p.id, status = PhotoEntity.STATUS_EMBEDDED, vec = Half.encode(vec),
+                                label = v.label, score = v.score, margin = v.margin, tier = v.tier, reason = reason,
+                                keepProtected = adjusted.keepProtected,
+                                baseLabel = base.label, baseScore = base.score, baseMargin = base.margin,
+                                baseTier = base.tier, baseReason = baseReason, baseReady = true,
                             )
                         }
                         done++
